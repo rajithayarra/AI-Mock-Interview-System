@@ -20,3 +20,6 @@ build/
 .vscode/
 .DS_Store
 Thumbs.db
+# AI service data
+ai-service/data/documents/
+ai-service/data/vector_store/
