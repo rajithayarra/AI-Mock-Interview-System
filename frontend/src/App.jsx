@@ -1,8 +1,21 @@
 
-import { useState } from "react";
+import { useState, useRef } from "react";
+
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  updateProfile,
+  sendPasswordResetEmail,
+  signOut,
+} from "firebase/auth";
+
+import { auth, googleProvider } from "./firebase";
 import "./App.css";
 
-const initialUser = JSON.parse(localStorage.getItem("interviewUser") || "null");
+const initialUser = JSON.parse(
+  localStorage.getItem("interviewUser") || "null"
+);
 
 function App() {
   const [page, setPage] = useState("home");
@@ -11,6 +24,11 @@ function App() {
   const [materialMode, setMaterialMode] = useState("knowledge");
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
+
+  // Google login protection
+  const googleLoginRef = useRef(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -19,6 +37,7 @@ function App() {
     experience: "Fresher",
     education: "Bachelor's Degree",
   });
+
   const [interview, setInterview] = useState({
     company: "",
     role: "Python Developer",
@@ -42,34 +61,63 @@ function App() {
     window.scrollTo(0, 0);
   };
 
-  const updateForm = (e) =>
+  const updateForm = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
+  };
 
-  const updateInterview = (e) =>
+  const updateInterview = (e) => {
     setInterview({ ...interview, [e.target.name]: e.target.value });
+  };
 
-  const signup = (e) => {
+  // EMAIL SIGNUP
+  const signup = async (e) => {
     e.preventDefault();
 
-    if (!form.name || !form.email || !form.password || !form.college) {
+    if (
+      !form.name ||
+      !form.email ||
+      !form.password ||
+      !form.college
+    ) {
       alert("Please fill all required fields.");
       return;
     }
 
-    const newUser = {
-      name: form.name,
-      email: form.email,
-      college: form.college,
-      experience: form.experience,
-      education: form.education,
-    };
+    try {
+      const result = await createUserWithEmailAndPassword(
+        auth,
+        form.email,
+        form.password
+      );
 
-    localStorage.setItem("interviewUser", JSON.stringify(newUser));
-    setUser(newUser);
-    go("dashboard");
+      await updateProfile(result.user, {
+        displayName: form.name,
+      });
+
+      const newUser = {
+        name: form.name,
+        email: form.email,
+        college: form.college,
+        experience: form.experience,
+        education: form.education,
+      };
+
+      localStorage.setItem(
+        "interviewUser",
+        JSON.stringify(newUser)
+      );
+
+      setUser(newUser);
+      alert("Account created successfully!");
+      go("dashboard");
+    } catch (error) {
+      console.error(error);
+      alert(error.message);
+    }
   };
 
-  const login = (e) => {
+  // EMAIL LOGIN
+  const login = async (e) => {
     e.preventDefault();
 
     if (!form.email || !form.password) {
@@ -77,34 +125,144 @@ function App() {
       return;
     }
 
-    const savedUser = JSON.parse(
-      localStorage.getItem("interviewUser") || "null"
-    );
+    try {
+      const result = await signInWithEmailAndPassword(
+        auth,
+        form.email,
+        form.password
+      );
 
-    if (savedUser && savedUser.email === form.email) {
-      setUser(savedUser);
+      const savedUser = JSON.parse(
+        localStorage.getItem("interviewUser") || "null"
+      );
+
+      const loggedInUser =
+        savedUser?.email === result.user.email
+          ? savedUser
+          : {
+              name: result.user.displayName || "Candidate",
+              email: result.user.email,
+              college: "",
+              experience: "",
+              education: "",
+            };
+
+      localStorage.setItem(
+        "interviewUser",
+        JSON.stringify(loggedInUser)
+      );
+
+      setUser(loggedInUser);
+      alert("Login successful!");
       go("dashboard");
-    } else {
-      alert("Demo login: Please create an account first using Sign Up.");
+    } catch (error) {
+      console.error(error);
+      alert(error.message);
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem("interviewUser");
-    setUser(null);
-    setForm({
-      name: "",
-      email: "",
-      password: "",
-      college: "",
-      experience: "Fresher",
-      education: "Bachelor's Degree",
-    });
-    go("home");
+  // GOOGLE LOGIN
+  const googleLogin = async () => {
+    // Prevent duplicate popup requests
+    if (googleLoginRef.current) {
+      return;
+    }
+
+    googleLoginRef.current = true;
+    setGoogleLoading(true);
+
+    try {
+      const result = await signInWithPopup(
+        auth,
+        googleProvider
+      );
+
+      const savedUser = JSON.parse(
+        localStorage.getItem("interviewUser") || "null"
+      );
+
+      const googleUser = {
+        name: result.user.displayName || "Candidate",
+        email: result.user.email,
+        college:
+          savedUser?.email === result.user.email
+            ? savedUser.college
+            : "",
+        experience:
+          savedUser?.email === result.user.email
+            ? savedUser.experience
+            : "",
+        education:
+          savedUser?.email === result.user.email
+            ? savedUser.education
+            : "",
+      };
+
+      localStorage.setItem(
+        "interviewUser",
+        JSON.stringify(googleUser)
+      );
+
+      setUser(googleUser);
+      alert("Google login successful!");
+      go("dashboard");
+
+    } catch (error) {
+      console.error("Google Login Error:", error);
+
+      if (error.code === "auth/cancelled-popup-request") {
+        console.log("Duplicate Google popup request cancelled.");
+      } else if (error.code === "auth/popup-closed-by-user") {
+        console.log("Google login cancelled by user.");
+      } else {
+        alert(error.message);
+      }
+
+    } finally {
+      googleLoginRef.current = false;
+      setGoogleLoading(false);
+    }
   };
 
-  const googleLogin = () => {
-    alert("Google sign-in will work after Google OAuth / Firebase setup.");
+  // FORGOT PASSWORD
+  const forgotPassword = async (e) => {
+    e.preventDefault();
+
+    const email = e.target.email.value;
+
+    try {
+      await sendPasswordResetEmail(auth, email);
+      alert("Password reset link sent to your email.");
+      go("login");
+    } catch (error) {
+      console.error(error);
+      alert(error.message);
+    }
+  };
+
+  // LOGOUT
+  const logout = async () => {
+    try {
+      await signOut(auth);
+
+      localStorage.removeItem("interviewUser");
+      setUser(null);
+
+      setForm({
+        name: "",
+        email: "",
+        password: "",
+        college: "",
+        experience: "Fresher",
+        education: "Bachelor's Degree",
+      });
+
+      alert("Logged out successfully!");
+      go("home");
+    } catch (error) {
+      console.error(error);
+      alert(error.message);
+    }
   };
 
   const startInterview = () => {
@@ -127,7 +285,8 @@ function App() {
     }
   };
 
-  const fileName = (file) => file?.name || "No file selected";
+  const fileName = (file) =>
+    file?.name || "No file selected";
 
   const Header = () => (
     <header className="main-header">
@@ -147,10 +306,17 @@ function App() {
       <div className="header-actions">
         {!user ? (
           <>
-            <button className="button-light" onClick={() => go("login")}>
+            <button
+              className="button-light"
+              onClick={() => go("login")}
+            >
               Login
             </button>
-            <button className="button-primary" onClick={() => go("signup")}>
+
+            <button
+              className="button-primary"
+              onClick={() => go("signup")}
+            >
               Sign Up
             </button>
           </>
@@ -169,8 +335,12 @@ function App() {
 
             {menuOpen && (
               <div className="dropdown">
-                <button onClick={() => go("dashboard")}>Dashboard</button>
-                <button onClick={() => go("profile")}>My Profile</button>
+                <button onClick={() => go("dashboard")}>
+                  Dashboard
+                </button>
+                <button onClick={() => go("profile")}>
+                  My Profile
+                </button>
                 <button onClick={logout}>Sign Out</button>
               </div>
             )}
@@ -184,9 +354,14 @@ function App() {
     <footer className="main-footer">
       <div className="footer-grid">
         <div>
-          <h2 className="brand">INTERVIEW<span>AI</span></h2>
-          <p>Your personal AI-powered interview preparation platform.</p>
+          <h2 className="brand">
+            INTERVIEW<span>AI</span>
+          </h2>
+          <p>
+            Your personal AI-powered interview preparation platform.
+          </p>
         </div>
+
         <div>
           <h4>PLATFORM</h4>
           <button onClick={() => go("home")}>Home</button>
@@ -194,26 +369,37 @@ function App() {
             Dashboard
           </button>
         </div>
+
         <div>
           <h4>ACCOUNT</h4>
           <button onClick={() => go("login")}>Login</button>
           <button onClick={() => go("signup")}>Sign Up</button>
         </div>
+
         <div>
           <h4>SUPPORT</h4>
           <a href="mailto:support@example.com">Contact Us</a>
           <a href="#help">Help Center</a>
         </div>
       </div>
-      <p className="copyright">© 2026 InterviewAI. All rights reserved.</p>
+
+      <p className="copyright">
+        © 2026 InterviewAI. All rights reserved.
+      </p>
     </footer>
   );
 
   const AuthBackground = () => (
     <div className="auth-art">
       <div className="auth-art-circle">AI</div>
-      <h2>Prepare today.<br />Succeed tomorrow.</h2>
-      <p>Build your confidence with structured interview practice.</p>
+      <h2>
+        Prepare today.
+        <br />
+        Succeed tomorrow.
+      </h2>
+      <p>
+        Build your confidence with structured interview practice.
+      </p>
       <div className="auth-art-card">
         <span>✦</span> Your next opportunity starts here.
       </div>
@@ -224,25 +410,45 @@ function App() {
     <div className="app">
       <Header />
 
+      {/* HOME PAGE */}
       {page === "home" && (
         <main>
           <section className="hero-section">
             <div className="hero-copy">
-              <span className="eyebrow">AI POWERED INTERVIEW PREPARATION</span>
-              <h1>Your preparation.<br /><span>Your opportunity.</span></h1>
+              <span className="eyebrow">
+                AI POWERED INTERVIEW PREPARATION
+              </span>
+
+              <h1>
+                Your preparation.
+                <br />
+                <span>Your opportunity.</span>
+              </h1>
+
               <p>
                 Practice interview questions, improve your confidence and
                 prepare for your next career opportunity with InterviewAI.
               </p>
+
               <div className="hero-buttons">
-                <button className="button-primary large" onClick={() => go("signup")}>
+                <button
+                  className="button-primary large"
+                  onClick={() => go("signup")}
+                >
                   Start Practicing →
                 </button>
-                <button className="button-outline large" onClick={() => go("login")}>
+
+                <button
+                  className="button-outline large"
+                  onClick={() => go("login")}
+                >
                   I have an account
                 </button>
               </div>
-              <div className="hero-note">Practice • Learn • Improve • Succeed</div>
+
+              <div className="hero-note">
+                Practice • Learn • Improve • Succeed
+              </div>
             </div>
 
             <div className="hero-visual">
@@ -250,10 +456,12 @@ function App() {
                 src="https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1000&q=85"
                 alt="Students collaborating with laptops"
               />
+
               <div className="visual-card visual-card-one">
                 <strong>✦ Interview Practice</strong>
                 <span>Prepare at your own pace</span>
               </div>
+
               <div className="visual-card visual-card-two">
                 <strong>✓ Your Career Journey</strong>
                 <span>One step closer to your goal</span>
@@ -262,8 +470,12 @@ function App() {
           </section>
 
           <section className="intro-section">
-            <span className="eyebrow">YOUR PERSONAL INTERVIEW COACH</span>
-            <h2>Get ready for your <span>next opportunity.</span></h2>
+            <span className="eyebrow">
+              YOUR PERSONAL INTERVIEW COACH
+            </span>
+            <h2>
+              Get ready for your <span>next opportunity.</span>
+            </h2>
             <p>
               A structured place to prepare for technical and HR interviews,
               practice your answers and understand where you can improve.
@@ -272,100 +484,226 @@ function App() {
 
           <section className="feature-section">
             <span className="eyebrow">EXPLORE THE PLATFORM</span>
-            <h2>Everything you need to <span>prepare.</span></h2>
+            <h2>
+              Everything you need to <span>prepare.</span>
+            </h2>
+
             <div className="feature-grid">
               <article className="feature-card">
                 <div className="feature-icon">🎯</div>
                 <h3>Interview Practice</h3>
-                <p>Practice questions based on your selected job role.</p>
+                <p>
+                  Practice questions based on your selected job role.
+                </p>
               </article>
+
               <article className="feature-card">
                 <div className="feature-icon">📄</div>
                 <h3>Your Study Material</h3>
-                <p>Use your own PDF or DOCX material for preparation.</p>
+                <p>
+                  Use your own PDF or DOCX material for preparation.
+                </p>
               </article>
+
               <article className="feature-card">
                 <div className="feature-icon">💡</div>
                 <h3>Answer Feedback</h3>
-                <p>Review feedback and identify areas to improve.</p>
+                <p>
+                  Review feedback and identify areas to improve.
+                </p>
               </article>
+
               <article className="feature-card">
                 <div className="feature-icon">📈</div>
                 <h3>Track Progress</h3>
-                <p>Keep track of your practice and interview history.</p>
+                <p>
+                  Keep track of your practice and interview history.
+                </p>
               </article>
             </div>
           </section>
 
           <section className="steps-section">
             <span className="eyebrow">SIMPLE PROCESS</span>
-            <h2>Your interview preparation in <span>three steps.</span></h2>
+            <h2>
+              Your interview preparation in <span>three steps.</span>
+            </h2>
+
             <div className="steps-grid">
-              <article><b>01</b><h3>Set up</h3><p>Choose your role and interview difficulty.</p></article>
-              <article><b>02</b><h3>Practice</h3><p>Answer questions and complete your interview.</p></article>
-              <article><b>03</b><h3>Improve</h3><p>Review your results and prepare for the next round.</p></article>
+              <article>
+                <b>01</b>
+                <h3>Set up</h3>
+                <p>Choose your role and interview difficulty.</p>
+              </article>
+
+              <article>
+                <b>02</b>
+                <h3>Practice</h3>
+                <p>Answer questions and complete your interview.</p>
+              </article>
+
+              <article>
+                <b>03</b>
+                <h3>Improve</h3>
+                <p>Review your results and prepare for the next round.</p>
+              </article>
             </div>
           </section>
 
           <section className="cta-section">
             <h2>Ready for your next interview?</h2>
             <p>Start preparing for your dream career today.</p>
-            <button className="button-white" onClick={() => go("signup")}>
+            <button
+              className="button-white"
+              onClick={() => go("signup")}
+            >
               Create Free Account →
             </button>
           </section>
         </main>
       )}
 
+      {/* LOGIN PAGE */}
       {page === "login" && (
         <main className="auth-page">
           <AuthBackground />
+
           <form className="auth-card" onSubmit={login}>
             <span className="eyebrow">WELCOME BACK</span>
             <h1>Login to your account</h1>
-            <p className="muted">Continue your interview preparation.</p>
+            <p className="muted">
+              Continue your interview preparation.
+            </p>
+
             <label>Email address</label>
-            <input name="email" type="email" placeholder="Enter your email" value={form.email} onChange={updateForm} required />
+            <input
+              name="email"
+              type="email"
+              placeholder="Enter your email"
+              value={form.email}
+              onChange={updateForm}
+              required
+            />
+
             <label>Password</label>
-            <input name="password" type="password" placeholder="Enter your password" value={form.password} onChange={updateForm} required />
-            <button type="button" className="forgot-link" onClick={() => go("forgot")}>Forgot password?</button>
-            <button className="button-primary full" type="submit">Login</button>
-            <div className="separator"><span>OR</span></div>
-            <button type="button" className="google-button" onClick={googleLogin}>
-              <b>G</b> Continue with Google
+            <input
+              name="password"
+              type="password"
+              placeholder="Enter your password"
+              value={form.password}
+              onChange={updateForm}
+              required
+            />
+
+            <button
+              type="button"
+              className="forgot-link"
+              onClick={() => go("forgot")}
+            >
+              Forgot password?
             </button>
-            <p className="auth-switch">Don't have an account? <button type="button" onClick={() => go("signup")}>Sign Up</button></p>
+
+            <button
+              className="button-primary full"
+              type="submit"
+            >
+              Login
+            </button>
+
+            <div className="separator">
+              <span>OR</span>
+            </div>
+
+            <button
+              type="button"
+              className="google-button"
+              onClick={googleLogin}
+              disabled={googleLoading}
+            >
+              <b>G</b>
+              {googleLoading ? "Connecting..." : "Continue with Google"}
+            </button>
+
+            <p className="auth-switch">
+              Don't have an account?
+              <button
+                type="button"
+                onClick={() => go("signup")}
+              >
+                Sign Up
+              </button>
+            </p>
           </form>
         </main>
       )}
 
+      {/* SIGNUP PAGE */}
       {page === "signup" && (
         <main className="auth-page signup-page">
           <AuthBackground />
+
           <form className="auth-card signup-card" onSubmit={signup}>
             <span className="eyebrow">CREATE YOUR ACCOUNT</span>
             <h1>Join InterviewAI</h1>
-            <p className="muted">Tell us a little about yourself.</p>
+            <p className="muted">
+              Tell us a little about yourself.
+            </p>
+
             <div className="form-grid">
               <div className="field">
                 <label>Full name *</label>
-                <input name="name" placeholder="Your full name" value={form.name} onChange={updateForm} required />
+                <input
+                  name="name"
+                  placeholder="Your full name"
+                  value={form.name}
+                  onChange={updateForm}
+                  required
+                />
               </div>
+
               <div className="field">
                 <label>Email address *</label>
-                <input name="email" type="email" placeholder="Your email" value={form.email} onChange={updateForm} required />
+                <input
+                  name="email"
+                  type="email"
+                  placeholder="Your email"
+                  value={form.email}
+                  onChange={updateForm}
+                  required
+                />
               </div>
+
               <div className="field">
                 <label>Password *</label>
-                <input name="password" type="password" minLength="6" placeholder="At least 6 characters" value={form.password} onChange={updateForm} required />
+                <input
+                  name="password"
+                  type="password"
+                  minLength="6"
+                  placeholder="At least 6 characters"
+                  value={form.password}
+                  onChange={updateForm}
+                  required
+                />
               </div>
+
               <div className="field">
                 <label>College name *</label>
-                <input name="college" placeholder="Enter your college name" value={form.college} onChange={updateForm} required />
+                <input
+                  name="college"
+                  placeholder="Enter your college name"
+                  value={form.college}
+                  onChange={updateForm}
+                  required
+                />
               </div>
+
               <div className="field">
                 <label>Experience level *</label>
-                <select name="experience" value={form.experience} onChange={updateForm}>
+                <select
+                  name="experience"
+                  value={form.experience}
+                  onChange={updateForm}
+                >
                   <option>Fresher</option>
                   <option>0–1 years</option>
                   <option>1–3 years</option>
@@ -373,9 +711,14 @@ function App() {
                   <option>5+ years</option>
                 </select>
               </div>
+
               <div className="field">
                 <label>Highest education level *</label>
-                <select name="education" value={form.education} onChange={updateForm}>
+                <select
+                  name="education"
+                  value={form.education}
+                  onChange={updateForm}
+                >
                   <option>Intermediate / Diploma</option>
                   <option>Bachelor's Degree</option>
                   <option>Master's Degree</option>
@@ -384,97 +727,231 @@ function App() {
                 </select>
               </div>
             </div>
-            <button className="button-primary full" type="submit">Create Account</button>
-            <div className="separator"><span>OR</span></div>
-            <button type="button" className="google-button" onClick={googleLogin}>
-              <b>G</b> Continue with Google
+
+            <button
+              className="button-primary full"
+              type="submit"
+            >
+              Create Account
             </button>
-            <p className="auth-switch">Already have an account? <button type="button" onClick={() => go("login")}>Login</button></p>
+
+            <div className="separator">
+              <span>OR</span>
+            </div>
+
+            <button
+              type="button"
+              className="google-button"
+              onClick={googleLogin}
+              disabled={googleLoading}
+            >
+              <b>G</b>
+              {googleLoading ? "Connecting..." : "Continue with Google"}
+            </button>
+
+            <p className="auth-switch">
+              Already have an account?
+              <button
+                type="button"
+                onClick={() => go("login")}
+              >
+                Login
+              </button>
+            </p>
           </form>
         </main>
       )}
 
+      {/* FORGOT PASSWORD PAGE */}
       {page === "forgot" && (
         <main className="auth-page">
           <AuthBackground />
-          <form className="auth-card" onSubmit={(e) => { e.preventDefault(); alert("Password reset requires backend email integration."); }}>
+
+          <form
+            className="auth-card"
+            onSubmit={forgotPassword}
+          >
             <span className="eyebrow">ACCOUNT RECOVERY</span>
             <h1>Forgot password?</h1>
-            <p className="muted">Enter your email to request a password reset.</p>
+            <p className="muted">
+              Enter your email to request a password reset.
+            </p>
+
             <label>Email address</label>
-            <input type="email" placeholder="Enter your registered email" required />
-            <button className="button-primary full">Send Reset Link</button>
-            <p className="auth-switch"><button type="button" onClick={() => go("login")}>← Back to Login</button></p>
+            <input
+              name="email"
+              type="email"
+              placeholder="Enter your registered email"
+              required
+            />
+
+            <button
+              className="button-primary full"
+              type="submit"
+            >
+              Send Reset Link
+            </button>
+
+            <p className="auth-switch">
+              <button
+                type="button"
+                onClick={() => go("login")}
+              >
+                ← Back to Login
+              </button>
+            </p>
           </form>
         </main>
       )}
 
+      {/* DASHBOARD */}
       {page === "dashboard" && (
         <main className="dashboard-page page-container">
           <div className="welcome-panel">
             <div>
-              <span className="eyebrow">YOUR PERSONAL DASHBOARD</span>
+              <span className="eyebrow">
+                YOUR PERSONAL DASHBOARD
+              </span>
               <h1>Welcome, {user?.name || "Candidate"}!</h1>
-              <p>Ready to take the next step in your career?</p>
-              <button className="button-white" onClick={() => go("setup")}>Start New Interview →</button>
+              <p>
+                Ready to take the next step in your career?
+              </p>
+              <button
+                className="button-white"
+                onClick={() => go("setup")}
+              >
+                Start New Interview →
+              </button>
             </div>
+
             <div className="welcome-symbol">AI</div>
           </div>
+
           <h2 className="section-heading">Your overview</h2>
+
           <div className="stats-grid">
-            <article className="stat-card"><span>Interview sessions</span><strong>0</strong><small>Completed interviews</small></article>
-            <article className="stat-card"><span>Average score</span><strong>--</strong><small>After your first interview</small></article>
-            <article className="stat-card"><span>Practice progress</span><strong>0%</strong><small>Your preparation journey</small></article>
+            <article className="stat-card">
+              <span>Interview sessions</span>
+              <strong>0</strong>
+              <small>Completed interviews</small>
+            </article>
+
+            <article className="stat-card">
+              <span>Average score</span>
+              <strong>--</strong>
+              <small>After your first interview</small>
+            </article>
+
+            <article className="stat-card">
+              <span>Practice progress</span>
+              <strong>0%</strong>
+              <small>Your preparation journey</small>
+            </article>
           </div>
+
           <div className="dashboard-columns">
             <section className="content-card">
               <h3>Start your preparation</h3>
-              <p>Select your job role, difficulty and interview material to begin.</p>
-              <button className="button-primary" onClick={() => go("setup")}>Set Up Interview</button>
+              <p>
+                Select your job role, difficulty and interview material to begin.
+              </p>
+              <button
+                className="button-primary"
+                onClick={() => go("setup")}
+              >
+                Set Up Interview
+              </button>
             </section>
+
             <section className="content-card">
               <h3>Previous interviews</h3>
-              <p>Your completed interview sessions will appear here.</p>
-              <button className="button-outline" onClick={() => go("history")}>View History</button>
+              <p>
+                Your completed interview sessions will appear here.
+              </p>
+              <button
+                className="button-outline"
+                onClick={() => go("history")}
+              >
+                View History
+              </button>
             </section>
           </div>
+
           <section className="content-card profile-summary">
             <h3>Your profile</h3>
             <p><b>College:</b> {user?.college}</p>
             <p><b>Experience:</b> {user?.experience}</p>
             <p><b>Education:</b> {user?.education}</p>
-            <button className="button-outline" onClick={() => go("profile")}>View Profile</button>
+
+            <button
+              className="button-outline"
+              onClick={() => go("profile")}
+            >
+              View Profile
+            </button>
           </section>
         </main>
       )}
 
+      {/* PROFILE PAGE */}
       {page === "profile" && (
         <main className="page-container narrow-page">
           <span className="eyebrow">ACCOUNT</span>
           <h1>My Profile</h1>
+
           <section className="content-card profile-card">
-            <div className="large-avatar">{user?.name?.charAt(0).toUpperCase()}</div>
+            <div className="large-avatar">
+              {user?.name?.charAt(0).toUpperCase()}
+            </div>
+
             <h2>{user?.name}</h2>
             <p>{user?.email}</p>
             <hr />
+
             <p><b>College:</b> {user?.college}</p>
             <p><b>Experience level:</b> {user?.experience}</p>
             <p><b>Education:</b> {user?.education}</p>
-            <button className="button-outline" onClick={() => go("dashboard")}>Back to Dashboard</button>
+
+            <button
+              className="button-outline"
+              onClick={() => go("dashboard")}
+            >
+              Back to Dashboard
+            </button>
           </section>
         </main>
       )}
 
+      {/* INTERVIEW SETUP */}
       {page === "setup" && (
         <main className="page-container narrow-page">
           <span className="eyebrow">INTERVIEW PREPARATION</span>
           <h1>Interview Setup</h1>
-          <p className="muted">Choose your preferences before starting.</p>
-          <form className="content-card setup-form" onSubmit={(e) => { e.preventDefault(); go("material"); }}>
+          <p className="muted">
+            Choose your preferences before starting.
+          </p>
+
+          <form
+            className="content-card setup-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              go("material");
+            }}
+          >
             <label>Company name (optional)</label>
-            <input name="company" value={interview.company} onChange={updateInterview} placeholder="Enter company name" />
+            <input
+              name="company"
+              value={interview.company}
+              onChange={updateInterview}
+              placeholder="Enter company name"
+            />
+
             <label>Job role</label>
-            <select name="role" value={interview.role} onChange={updateInterview}>
+            <select
+              name="role"
+              value={interview.role}
+              onChange={updateInterview}
+            >
               <option>Python Developer</option>
               <option>Java Developer</option>
               <option>Web Developer</option>
@@ -483,97 +960,226 @@ function App() {
               <option>Data Analyst</option>
               <option>Software Engineer</option>
             </select>
+
             <label>Difficulty</label>
-            <select name="difficulty" value={interview.difficulty} onChange={updateInterview}>
-              <option>Easy</option><option>Medium</option><option>Hard</option>
+            <select
+              name="difficulty"
+              value={interview.difficulty}
+              onChange={updateInterview}
+            >
+              <option>Easy</option>
+              <option>Medium</option>
+              <option>Hard</option>
             </select>
+
             <label>Upload resume (optional)</label>
-            <input type="file" accept=".pdf,.doc,.docx" onChange={(e) => setInterview({ ...interview, resume: e.target.files[0] })} />
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx"
+              onChange={(e) =>
+                setInterview({
+                  ...interview,
+                  resume: e.target.files[0],
+                })
+              }
+            />
             <small>{fileName(interview.resume)}</small>
+
             <label>Upload job description (optional)</label>
-            <input type="file" accept=".pdf,.doc,.docx,.txt" onChange={(e) => setInterview({ ...interview, jobDescription: e.target.files[0] })} />
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.txt"
+              onChange={(e) =>
+                setInterview({
+                  ...interview,
+                  jobDescription: e.target.files[0],
+                })
+              }
+            />
             <small>{fileName(interview.jobDescription)}</small>
-            <button className="button-primary full">Continue to Material Selection →</button>
+
+            <button className="button-primary full">
+              Continue to Material Selection →
+            </button>
           </form>
         </main>
       )}
 
+      {/* MATERIAL SELECTION */}
       {page === "material" && (
         <main className="page-container narrow-page">
           <span className="eyebrow">STEP 2 · MATERIAL</span>
           <h1>Choose Interview Material</h1>
-          <p className="muted">Select how you want to prepare for this interview.</p>
+          <p className="muted">
+            Select how you want to prepare for this interview.
+          </p>
+
           <div className="material-options">
-            <button className={`material-card ${materialMode === "upload" ? "selected" : ""}`} onClick={() => setMaterialMode("upload")}>
-              <span>📄</span><h3>Upload your own material</h3><p>Use your own PDF or DOCX study material.</p>
+            <button
+              className={`material-card ${
+                materialMode === "upload" ? "selected" : ""
+              }`}
+              onClick={() => setMaterialMode("upload")}
+            >
+              <span>📄</span>
+              <h3>Upload your own material</h3>
+              <p>Use your own PDF or DOCX study material.</p>
             </button>
-            <button className={`material-card ${materialMode === "knowledge" ? "selected" : ""}`} onClick={() => setMaterialMode("knowledge")}>
-              <span>📚</span><h3>Built-in knowledge base</h3><p>Continue without uploading material.</p>
+
+            <button
+              className={`material-card ${
+                materialMode === "knowledge" ? "selected" : ""
+              }`}
+              onClick={() => setMaterialMode("knowledge")}
+            >
+              <span>📚</span>
+              <h3>Built-in knowledge base</h3>
+              <p>Continue without uploading material.</p>
             </button>
           </div>
+
           {materialMode === "upload" && (
             <div className="content-card">
               <label>Upload PDF / DOCX material</label>
-              <input type="file" accept=".pdf,.doc,.docx" onChange={(e) => setInterview({ ...interview, material: e.target.files[0] })} />
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx"
+                onChange={(e) =>
+                  setInterview({
+                    ...interview,
+                    material: e.target.files[0],
+                  })
+                }
+              />
               <small>{fileName(interview.material)}</small>
             </div>
           )}
-          <button className="button-primary full" onClick={startInterview}>Start Interview →</button>
-          <button className="text-button" onClick={() => go("setup")}>← Back to Setup</button>
+
+          <button
+            className="button-primary full"
+            onClick={startInterview}
+          >
+            Start Interview →
+          </button>
+
+          <button
+            className="text-button"
+            onClick={() => go("setup")}
+          >
+            ← Back to Setup
+          </button>
         </main>
       )}
 
+      {/* INTERVIEW PAGE */}
       {page === "interview" && (
         <main className="page-container narrow-page">
           <span className="eyebrow">LIVE PRACTICE SESSION</span>
           <h1>{interview.role} Interview</h1>
-          <div className="progress-track"><div style={{ width: `${((questionIndex + 1) / questions.length) * 100}%` }} /></div>
-          <p className="muted">Question {questionIndex + 1} of {questions.length} · {interview.difficulty}</p>
+
+          <div className="progress-track">
+            <div
+              style={{
+                width: `${
+                  ((questionIndex + 1) / questions.length) * 100
+                }%`,
+              }}
+            />
+          </div>
+
+          <p className="muted">
+            Question {questionIndex + 1} of {questions.length} ·{" "}
+            {interview.difficulty}
+          </p>
+
           <section className="content-card question-card">
             <h2>{questions[questionIndex]}</h2>
             <label>Your answer</label>
-            <textarea rows="8" placeholder="Type your answer here..." value={answers[questionIndex] || ""} onChange={(e) => saveAnswer(e.target.value)} />
-            <button className="button-primary full" onClick={nextQuestion}>
-              {questionIndex === questions.length - 1 ? "Submit Interview" : "Next Question →"}
+
+            <textarea
+              rows="8"
+              placeholder="Type your answer here..."
+              value={answers[questionIndex] || ""}
+              onChange={(e) => saveAnswer(e.target.value)}
+            />
+
+            <button
+              className="button-primary full"
+              onClick={nextQuestion}
+            >
+              {questionIndex === questions.length - 1
+                ? "Submit Interview"
+                : "Next Question →"}
             </button>
           </section>
         </main>
       )}
 
+      {/* RESULTS PAGE */}
       {page === "results" && (
         <main className="page-container narrow-page">
           <span className="eyebrow">INTERVIEW COMPLETED</span>
           <h1>Your Interview Results</h1>
+
           <section className="content-card result-score">
             <div className="score-circle">--</div>
             <h2>Interview submitted!</h2>
-            <p>Your answers are ready for evaluation by the backend.</p>
+            <p>
+              Your answers are ready for evaluation by the backend.
+            </p>
           </section>
+
           <section className="content-card">
             <h3>Individual answers</h3>
+
             {questions.map((q, i) => (
               <div className="answer-result" key={q}>
                 <b>Q{i + 1}. {q}</b>
                 <p>{answers[i] || "No answer provided."}</p>
-                <small>AI feedback will appear after backend integration.</small>
+                <small>
+                  AI feedback will appear after backend integration.
+                </small>
               </div>
             ))}
           </section>
+
           <section className="content-card">
             <h3>Strengths and improvements</h3>
-            <p>Strengths, weaknesses and improvement suggestions will be generated after AI evaluation is connected.</p>
+            <p>
+              Strengths, weaknesses and improvement suggestions will be
+              generated after AI evaluation is connected.
+            </p>
           </section>
-          <button className="button-primary" onClick={() => go("dashboard")}>Back to Dashboard</button>
-          <button className="button-outline" onClick={() => go("setup")}>Practice Again</button>
+
+          <button
+            className="button-primary"
+            onClick={() => go("dashboard")}
+          >
+            Back to Dashboard
+          </button>
+
+          <button
+            className="button-outline"
+            onClick={() => go("setup")}
+          >
+            Practice Again
+          </button>
         </main>
       )}
 
+      {/* HISTORY PAGE */}
       {page === "history" && (
         <main className="page-container narrow-page">
           <h1>Previous Interviews</h1>
+
           <section className="content-card">
             <p>No completed interviews are saved yet.</p>
-            <button className="button-primary" onClick={() => go("setup")}>Start an Interview</button>
+            <button
+              className="button-primary"
+              onClick={() => go("setup")}
+            >
+              Start an Interview
+            </button>
           </section>
         </main>
       )}
