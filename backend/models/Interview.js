@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const interviewSchema = new mongoose.Schema(
@@ -5,6 +6,11 @@ const interviewSchema = new mongoose.Schema(
         userId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
+            required: true
+        },
+
+        topic: {
+            type: String,
             required: true
         },
 
@@ -27,8 +33,14 @@ const interviewSchema = new mongoose.Schema(
 
         questions: [
             {
+                questionId: {
+                    type: String,
+                    required: true
+                },
+
                 questionText: {
-                    type: String
+                    type: String,
+                    required: true
                 },
 
                 answerText: {

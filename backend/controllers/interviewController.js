@@ -1,31 +1,88 @@
+
 const mongoose = require("mongoose");
 const Interview = require("../models/Interview");
+const { generateQuestions } = require("../services/aiService");
 
-// START NEW INTERVIEW
+// START INTERVIEW AND GENERATE QUESTIONS
 const startInterview = async (req, res) => {
     try {
-        const { role, difficulty } = req.body;
+        const { topic, role, difficulty } = req.body;
 
-        if (!role) {
+        if (!topic || !role) {
             return res.status(400).json({
-                message: "Please provide an interview role"
+                message: "Please provide topic and interview role"
             });
         }
 
+        const selectedDifficulty = difficulty || "Medium";
+
+        if (!["Easy", "Medium", "Hard"].includes(selectedDifficulty)) {
+            return res.status(400).json({
+                message: "Difficulty must be Easy, Medium, or Hard"
+            });
+        }
+
+        // Call Python AI service
+        const aiResponse = await generateQuestions(
+            topic,
+            role,
+            selectedDifficulty
+        );
+
+        // Validate AI response
+        if (
+            !aiResponse ||
+            !Array.isArray(aiResponse.questions) ||
+            aiResponse.questions.length === 0
+        ) {
+            return res.status(502).json({
+                message: "AI service did not return valid questions"
+            });
+        }
+
+        // Validate and prepare questions
+        const questions = aiResponse.questions.map(question => ({
+            questionId: question.questionId,
+            questionText: question.questionText
+        }));
+
+        const invalidQuestion = questions.some(
+            question =>
+                !question.questionId ||
+                typeof question.questionId !== "string" ||
+                !question.questionText ||
+                typeof question.questionText !== "string"
+        );
+
+        if (invalidQuestion) {
+            return res.status(502).json({
+                message: "AI service returned invalid question format"
+            });
+        }
+
+        // Save interview in MongoDB
         const interview = await Interview.create({
             userId: req.user.userId,
+            topic,
             role,
-            difficulty: difficulty || "Medium"
+            difficulty: selectedDifficulty,
+            questions
         });
 
         res.status(201).json({
-            message: "Interview started successfully",
-            interview
+            message: "Interview started and questions generated successfully",
+            interviewId: interview._id,
+            topic: interview.topic,
+            role: interview.role,
+            difficulty: interview.difficulty,
+            questions: interview.questions
         });
 
     } catch (error) {
-        res.status(500).json({
-            message: "Failed to start interview",
+        console.error("Start Interview Error:", error.message);
+
+        res.status(502).json({
+            message: "Failed to generate interview questions",
             error: error.message
         });
     }
@@ -63,6 +120,8 @@ const getInterviewById = async (req, res) => {
         });
 
     } catch (error) {
+        console.error("Get Interview Error:", error.message);
+
         res.status(500).json({
             message: "Failed to fetch interview details",
             error: error.message
@@ -85,6 +144,8 @@ const getInterviewHistory = async (req, res) => {
         });
 
     } catch (error) {
+        console.error("Interview History Error:", error.message);
+
         res.status(500).json({
             message: "Failed to fetch interview history",
             error: error.message
@@ -105,15 +166,15 @@ const submitAnswer = async (req, res) => {
             });
         }
 
-        if (!questionId || !answerText) {
+        if (
+            !questionId ||
+            typeof questionId !== "string" ||
+            !answerText ||
+            typeof answerText !== "string" ||
+            !answerText.trim()
+        ) {
             return res.status(400).json({
                 message: "Please provide question ID and answer"
-            });
-        }
-
-        if (!mongoose.isValidObjectId(questionId)) {
-            return res.status(400).json({
-                message: "Invalid question ID"
             });
         }
 
@@ -137,7 +198,10 @@ const submitAnswer = async (req, res) => {
             });
         }
 
-        const question = interview.questions.id(questionId);
+        // Find question using AI-generated questionId
+        const question = interview.questions.find(
+            q => q.questionId === questionId
+        );
 
         if (!question) {
             return res.status(404).json({
@@ -145,7 +209,7 @@ const submitAnswer = async (req, res) => {
             });
         }
 
-        question.answerText = answerText;
+        question.answerText = answerText.trim();
 
         await interview.save();
 
@@ -153,13 +217,15 @@ const submitAnswer = async (req, res) => {
             message: "Answer submitted successfully",
             interviewId: interview._id,
             question: {
-                questionId: question._id,
+                questionId: question.questionId,
                 questionText: question.questionText,
                 answerText: question.answerText
             }
         });
 
     } catch (error) {
+        console.error("Submit Answer Error:", error.message);
+
         res.status(500).json({
             message: "Failed to submit answer",
             error: error.message
