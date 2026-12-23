@@ -1,4 +1,3 @@
-
 import { useState, useRef } from "react";
 
 import {
@@ -288,19 +287,21 @@ function App() {
   const fileName = (file) =>
     file?.name || "No file selected";
 
+  // HEADER
   const Header = () => (
     <header className="main-header">
       <button className="brand" onClick={() => go("home")}>
-        INTERVIEW<span>AI</span>
+        <span className="brand-icon">◉</span>
+        <span>
+          AI MOCK
+          <strong>INTERVIEW</strong>
+        </span>
       </button>
 
       <nav className="main-nav">
         <button onClick={() => go("home")}>Home</button>
-        <button onClick={() => go(user ? "dashboard" : "login")}>
-          Dashboard
-        </button>
-        <button onClick={() => go("home")}>Features</button>
         <button onClick={() => go("home")}>About</button>
+        <button onClick={() => go("home")}>Contact</button>
       </nav>
 
       <div className="header-actions">
@@ -350,15 +351,17 @@ function App() {
     </header>
   );
 
+  // FOOTER
   const Footer = () => (
     <footer className="main-footer">
       <div className="footer-grid">
         <div>
           <h2 className="brand">
-            INTERVIEW<span>AI</span>
+            AI MOCK INTERVIEW
           </h2>
           <p>
-            Your personal AI-powered interview preparation platform.
+            Your Interview Practice Partner.
+            Prepare with confidence and move towards your career goals.
           </p>
         </div>
 
@@ -384,11 +387,12 @@ function App() {
       </div>
 
       <p className="copyright">
-        © 2026 InterviewAI. All rights reserved.
+        © 2026 AI Mock Interview. All rights reserved.
       </p>
     </footer>
   );
 
+  // AUTH BACKGROUND
   const AuthBackground = () => (
     <div className="auth-art">
       <div className="auth-art-circle">AI</div>
@@ -416,18 +420,19 @@ function App() {
           <section className="hero-section">
             <div className="hero-copy">
               <span className="eyebrow">
-                AI POWERED INTERVIEW PREPARATION
+                YOUR INTERVIEW PRACTICE PARTNER
               </span>
 
               <h1>
-                Your preparation.
+                Prepare Smarter.
                 <br />
-                <span>Your opportunity.</span>
+                <span>Interview Better.</span>
               </h1>
 
               <p>
-                Practice interview questions, improve your confidence and
-                prepare for your next career opportunity with InterviewAI.
+                Get ready for your next career opportunity.
+                Practice at your own pace, build confidence
+                and take the next step towards your dream job.
               </p>
 
               <div className="hero-buttons">
@@ -435,129 +440,135 @@ function App() {
                   className="button-primary large"
                   onClick={() => go("signup")}
                 >
-                  Start Practicing →
+                  Sign Up
                 </button>
 
                 <button
                   className="button-outline large"
                   onClick={() => go("login")}
                 >
-                  I have an account
+                  Login
                 </button>
               </div>
 
               <div className="hero-note">
-                Practice • Learn • Improve • Succeed
+                Practice • Prepare • Perform • Succeed
               </div>
             </div>
 
             <div className="hero-visual">
               <img
-                src="https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1000&q=85"
-                alt="Students collaborating with laptops"
+                src="https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=1100&q=85"
+                alt="Professional job interview meeting"
               />
 
               <div className="visual-card visual-card-one">
-                <strong>✦ Interview Practice</strong>
-                <span>Prepare at your own pace</span>
+                <strong>✦ Your Career Journey</strong>
+                <span>Every interview makes you stronger</span>
               </div>
 
               <div className="visual-card visual-card-two">
-                <strong>✓ Your Career Journey</strong>
-                <span>One step closer to your goal</span>
+                <strong>✓ Be Interview Ready</strong>
+                <span>Build confidence for your next opportunity</span>
               </div>
             </div>
           </section>
 
           <section className="intro-section">
             <span className="eyebrow">
-              YOUR PERSONAL INTERVIEW COACH
+              YOUR NEXT STEP STARTS HERE
             </span>
+
             <h2>
-              Get ready for your <span>next opportunity.</span>
+              Turn your preparation into
+              <span> confidence.</span>
             </h2>
+
             <p>
-              A structured place to prepare for technical and HR interviews,
-              practice your answers and understand where you can improve.
+              A simple and focused platform to help you prepare
+              for interviews, improve your skills and move
+              closer to your career goals.
             </p>
           </section>
 
           <section className="feature-section">
-            <span className="eyebrow">EXPLORE THE PLATFORM</span>
+            <span className="eyebrow">WHY CHOOSE US</span>
+
             <h2>
-              Everything you need to <span>prepare.</span>
+              Prepare for your future
+              <span> with confidence.</span>
             </h2>
 
             <div className="feature-grid">
               <article className="feature-card">
                 <div className="feature-icon">🎯</div>
-                <h3>Interview Practice</h3>
+                <h3>Build Confidence</h3>
                 <p>
-                  Practice questions based on your selected job role.
+                  Get comfortable with interview preparation
+                  and improve your confidence.
                 </p>
               </article>
 
               <article className="feature-card">
-                <div className="feature-icon">📄</div>
-                <h3>Your Study Material</h3>
+                <div className="feature-icon">📚</div>
+                <h3>Learn and Prepare</h3>
                 <p>
-                  Use your own PDF or DOCX material for preparation.
+                  Prepare for different job roles with
+                  a structured learning experience.
                 </p>
               </article>
 
               <article className="feature-card">
-                <div className="feature-icon">💡</div>
-                <h3>Answer Feedback</h3>
+                <div className="feature-icon">🚀</div>
+                <h3>Reach Your Goals</h3>
                 <p>
-                  Review feedback and identify areas to improve.
-                </p>
-              </article>
-
-              <article className="feature-card">
-                <div className="feature-icon">📈</div>
-                <h3>Track Progress</h3>
-                <p>
-                  Keep track of your practice and interview history.
+                  Take small steps every day towards
+                  your professional career goals.
                 </p>
               </article>
             </div>
           </section>
 
           <section className="steps-section">
-            <span className="eyebrow">SIMPLE PROCESS</span>
+            <span className="eyebrow">GETTING STARTED</span>
+
             <h2>
-              Your interview preparation in <span>three steps.</span>
+              Your journey in
+              <span> three simple steps.</span>
             </h2>
 
             <div className="steps-grid">
               <article>
                 <b>01</b>
-                <h3>Set up</h3>
-                <p>Choose your role and interview difficulty.</p>
+                <h3>Create Account</h3>
+                <p>Sign up and create your personal profile.</p>
               </article>
 
               <article>
                 <b>02</b>
-                <h3>Practice</h3>
-                <p>Answer questions and complete your interview.</p>
+                <h3>Start Preparing</h3>
+                <p>Choose your preferred role and begin practice.</p>
               </article>
 
               <article>
                 <b>03</b>
-                <h3>Improve</h3>
-                <p>Review your results and prepare for the next round.</p>
+                <h3>Move Forward</h3>
+                <p>Keep improving and prepare for your career.</p>
               </article>
             </div>
           </section>
 
           <section className="cta-section">
-            <h2>Ready for your next interview?</h2>
-            <p>Start preparing for your dream career today.</p>
+            <h2>Take the next step in your career.</h2>
+            <p>
+              Start your interview preparation journey today.
+            </p>
+
             <button
               className="button-white"
               onClick={() => go("signup")}
             >
-              Create Free Account →
+              Get Started →
             </button>
           </section>
         </main>
@@ -571,6 +582,7 @@ function App() {
           <form className="auth-card" onSubmit={login}>
             <span className="eyebrow">WELCOME BACK</span>
             <h1>Login to your account</h1>
+
             <p className="muted">
               Continue your interview preparation.
             </p>
@@ -644,7 +656,8 @@ function App() {
 
           <form className="auth-card signup-card" onSubmit={signup}>
             <span className="eyebrow">CREATE YOUR ACCOUNT</span>
-            <h1>Join InterviewAI</h1>
+            <h1>Join AI Mock Interview</h1>
+
             <p className="muted">
               Tell us a little about yourself.
             </p>
@@ -758,7 +771,7 @@ function App() {
                 Login
               </button>
             </p>
-          </form>
+                    </form>
         </main>
       )}
 
