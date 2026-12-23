@@ -38,5 +38,4 @@ def retrieve_chunks(query_embedding, n_results=3):
         query_embeddings=query_embedding,
         n_results=n_results
     )
-
     return results

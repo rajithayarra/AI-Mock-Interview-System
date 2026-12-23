@@ -1,6 +1,8 @@
 from fastapi import FastAPI
 from app.routes.document_routes import router as document_router
 from app.routes.rag_routes import router as rag_router
+from app.routes.question_routes import router as question_router
+
 app = FastAPI(
     title="AI Mock Interview System",
     description="AI and RAG based mock interview service",
@@ -29,3 +31,4 @@ app.include_router(
     tags=["Documents"]
 )
 app.include_router(rag_router, prefix="/rag", tags=["RAG"])
+app.include_router(question_router, prefix="/questions", tags=["Questions"])
