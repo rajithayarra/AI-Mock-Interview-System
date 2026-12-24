@@ -4,38 +4,124 @@ const API_BASE_URL =
 
 export const API_URL = API_BASE_URL;
 
-export const registerUser = async (userData) => {
-    const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify(userData)
-    });
-
+// Common API response handler
+const handleResponse = async (response) => {
     const data = await response.json();
 
     if (!response.ok) {
-        throw new Error(data.message || "Registration failed");
+        throw new Error(data.message || "Something went wrong");
     }
 
     return data;
 };
 
-export const loginUser = async (credentials) => {
-    const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify(credentials)
-    });
+// Get JWT token
+const getAuthHeaders = () => {
+    const token = localStorage.getItem("authToken");
 
-    const data = await response.json();
-
-    if (!response.ok) {
-        throw new Error(data.message || "Login failed");
+    if (!token) {
+        throw new Error("Please login to continue.");
     }
 
-    return data;
+    return {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+    };
+};
+
+// USER REGISTRATION
+export const registerUser = async (userData) => {
+    const response = await fetch(
+        `${API_BASE_URL}/api/auth/register`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(userData)
+        }
+    );
+
+    return handleResponse(response);
+};
+
+// USER LOGIN
+export const loginUser = async (credentials) => {
+    const response = await fetch(
+        `${API_BASE_URL}/api/auth/login`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(credentials)
+        }
+    );
+
+    return handleResponse(response);
+};
+
+// START INTERVIEW - GENERATE AI QUESTIONS
+export const startInterviewAPI = async (interviewData) => {
+    const response = await fetch(
+        `${API_BASE_URL}/api/interviews/start`,
+        {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+                topic: interviewData.topic,
+                role: interviewData.role,
+                difficulty: interviewData.difficulty
+            })
+        }
+    );
+
+    return handleResponse(response);
+};
+
+// SUBMIT ANSWER - AI EVALUATION
+export const submitAnswerAPI = async (
+    interviewId,
+    questionId,
+    answerText
+) => {
+    const response = await fetch(
+        `${API_BASE_URL}/api/interviews/${interviewId}/answer`,
+        {
+            method: "POST",
+            headers: getAuthHeaders(),
+            body: JSON.stringify({
+                questionId,
+                answerText
+            })
+        }
+    );
+
+    return handleResponse(response);
+};
+
+// GET INTERVIEW HISTORY
+export const getInterviewHistoryAPI = async () => {
+    const response = await fetch(
+        `${API_BASE_URL}/api/interviews/history`,
+        {
+            method: "GET",
+            headers: getAuthHeaders()
+        }
+    );
+
+    return handleResponse(response);
+};
+
+// GET INTERVIEW DETAILS
+export const getInterviewDetailsAPI = async (interviewId) => {
+    const response = await fetch(
+        `${API_BASE_URL}/api/interviews/${interviewId}`,
+        {
+            method: "GET",
+            headers: getAuthHeaders()
+        }
+    );
+
+    return handleResponse(response);
 };

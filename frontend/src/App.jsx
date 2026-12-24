@@ -1,15 +1,11 @@
+
 import { useState, useRef } from "react";
 
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  updateProfile,
-  sendPasswordResetEmail,
-  signOut,
-} from "firebase/auth";
+import { signInWithPopup, sendPasswordResetEmail, signOut } from "firebase/auth";
 
 import { auth, googleProvider } from "./firebase";
+
+import { registerUser, loginUser, startInterviewAPI, submitAnswerAPI, getInterviewHistoryAPI, getInterviewDetailsAPI } from "./api";
 import "./App.css";
 
 const initialUser = JSON.parse(
@@ -17,12 +13,24 @@ const initialUser = JSON.parse(
 );
 
 function App() {
-  const [page, setPage] = useState("home");
+  const [page, setPage] = useState(
+  initialUser ? "dashboard" : "home"
+);
   const [user, setUser] = useState(initialUser);
   const [menuOpen, setMenuOpen] = useState(false);
   const [materialMode, setMaterialMode] = useState("knowledge");
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
+
+  const [questions, setQuestions] = useState([]);
+  const [activeInterviewId, setActiveInterviewId] = useState(null);
+  const [evaluationResults, setEvaluationResults] = useState([]);
+  const [overallScore, setOverallScore] = useState(null);
+
+  const [apiLoading, setApiLoading] = useState(false);
+  const [apiError, setApiError] = useState("");
+
+  const [interviewHistory, setInterviewHistory] = useState([]);
 
   // Google login protection
   const googleLoginRef = useRef(false);
@@ -39,6 +47,7 @@ function App() {
 
   const [interview, setInterview] = useState({
     company: "",
+    topic: "Python",
     role: "Python Developer",
     difficulty: "Easy",
     resume: null,
@@ -46,13 +55,6 @@ function App() {
     material: null,
   });
 
-  const questions = [
-    "Tell me about yourself.",
-    "What are the important features of Python?",
-    "Explain the difference between a list and a tuple.",
-    "How do you handle errors in a program?",
-    "Why should we hire you?",
-  ];
 
   const go = (nextPage) => {
     setPage(nextPage);
@@ -68,99 +70,103 @@ function App() {
     setInterview({ ...interview, [e.target.name]: e.target.value });
   };
 
-  // EMAIL SIGNUP
+  // EMAIL SIGNUP - NODE.JS BACKEND + MONGODB
   const signup = async (e) => {
     e.preventDefault();
 
     if (
-      !form.name ||
-      !form.email ||
+      !form.name.trim() ||
+      !form.email.trim() ||
       !form.password ||
-      !form.college
+      !form.college.trim()
     ) {
       alert("Please fill all required fields.");
       return;
     }
 
     try {
-      const result = await createUserWithEmailAndPassword(
-        auth,
-        form.email,
-        form.password
-      );
-
-      await updateProfile(result.user, {
-        displayName: form.name,
-      });
-
-      const newUser = {
-        name: form.name,
-        email: form.email,
-        college: form.college,
+      // Step 1: Register user in Node.js backend
+      await registerUser({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password,
+        college: form.college.trim(),
         experience: form.experience,
         education: form.education,
-      };
+      });
 
+      // Step 2: Login automatically to receive JWT token
+      const loginResult = await loginUser({
+        email: form.email.trim(),
+        password: form.password,
+      });
+
+      if (!loginResult?.token || !loginResult?.user) {
+        throw new Error(
+          "Account created, but automatic login failed. Please login manually."
+        );
+      }
+
+      const newUser = loginResult.user;
+
+      // Step 3: Save JWT and user profile
+      localStorage.setItem("authToken", loginResult.token);
       localStorage.setItem(
         "interviewUser",
         JSON.stringify(newUser)
       );
 
       setUser(newUser);
+
       alert("Account created successfully!");
       go("dashboard");
+
     } catch (error) {
-      console.error(error);
-      alert(error.message);
+      console.error("Signup Error:", error);
+      alert(error.message || "Registration failed.");
     }
   };
 
-  // EMAIL LOGIN
+  // EMAIL LOGIN - NODE.JS BACKEND + JWT
   const login = async (e) => {
     e.preventDefault();
 
-    if (!form.email || !form.password) {
+    if (!form.email.trim() || !form.password) {
       alert("Please enter your email and password.");
       return;
     }
 
     try {
-      const result = await signInWithEmailAndPassword(
-        auth,
-        form.email,
-        form.password
-      );
+      const result = await loginUser({
+        email: form.email.trim(),
+        password: form.password,
+      });
 
-      const savedUser = JSON.parse(
-        localStorage.getItem("interviewUser") || "null"
-      );
+      if (!result?.token || !result?.user) {
+        throw new Error("Invalid login response from server.");
+      }
 
-      const loggedInUser =
-        savedUser?.email === result.user.email
-          ? savedUser
-          : {
-              name: result.user.displayName || "Candidate",
-              email: result.user.email,
-              college: "",
-              experience: "",
-              education: "",
-            };
+      const loggedInUser = result.user;
 
+      // Save JWT token and user details
+      localStorage.setItem("authToken", result.token);
       localStorage.setItem(
         "interviewUser",
         JSON.stringify(loggedInUser)
       );
 
       setUser(loggedInUser);
+
       alert("Login successful!");
       go("dashboard");
+
     } catch (error) {
-      console.error(error);
-      alert(error.message);
+      console.error("Login Error:", error);
+      alert(error.message || "Login failed.");
     }
   };
 
-  // GOOGLE LOGIN
+  // GOOGLE LOGIN - FIREBASE (UNCHANGED)
   const googleLogin = async () => {
     // Prevent duplicate popup requests
     if (googleLoginRef.current) {
@@ -223,7 +229,7 @@ function App() {
     }
   };
 
-  // FORGOT PASSWORD
+  // FORGOT PASSWORD - FIREBASE (UNCHANGED)
   const forgotPassword = async (e) => {
     e.preventDefault();
 
@@ -245,6 +251,8 @@ function App() {
       await signOut(auth);
 
       localStorage.removeItem("interviewUser");
+      localStorage.removeItem("authToken");
+
       setUser(null);
 
       setForm({
@@ -264,11 +272,36 @@ function App() {
     }
   };
 
-  const startInterview = () => {
+  const startInterview = async () => {
+  try {
+    setApiLoading(true);
+    setApiError("");
+
     setQuestionIndex(0);
     setAnswers([]);
+    setEvaluationResults([]);
+    setOverallScore(null);
+
+    const response = await startInterviewAPI({
+      topic: interview.topic,
+      role: interview.role,
+      difficulty: interview.difficulty,
+    });
+
+    console.log("START INTERVIEW RESPONSE:", response);
+
+    setActiveInterviewId(response.interviewId);
+
+    setQuestions(response.questions);
+
     go("interview");
-  };
+  } catch (error) {
+    console.error("Start Interview Error:", error);
+    setApiError(error.message || "Failed to start interview.");
+  } finally {
+    setApiLoading(false);
+  }
+};
 
   const saveAnswer = (value) => {
     const updated = [...answers];
@@ -276,13 +309,50 @@ function App() {
     setAnswers(updated);
   };
 
-  const nextQuestion = () => {
+  const nextQuestion = async () => {
+  try {
+    setApiLoading(true);
+    setApiError("");
+
+    const currentQuestion = questions[questionIndex];
+    const currentAnswer = answers[questionIndex] || "";
+
+    if (!currentAnswer.trim()) {
+      setApiError("Please enter your answer before continuing.");
+      return;
+    }
+
+    const response = await submitAnswerAPI(
+      activeInterviewId,
+      currentQuestion.questionId,
+      currentAnswer
+    );
+
+    console.log("ANSWER EVALUATION RESPONSE:", response);
+
+    setEvaluationResults((previous) => [
+      ...previous,
+      response,
+    ]);
+
     if (questionIndex < questions.length - 1) {
-      setQuestionIndex(questionIndex + 1);
+      setQuestionIndex((previous) => previous + 1);
     } else {
+      setOverallScore(
+        response.overallScore ??
+        response.interview?.overallScore ??
+        null
+      );
+
       go("results");
     }
-  };
+  } catch (error) {
+    console.error("Answer Evaluation Error:", error);
+    setApiError(error.message || "Failed to evaluate your answer.");
+  } finally {
+    setApiLoading(false);
+  }
+};
 
   const fileName = (file) =>
     file?.name || "No file selected";
@@ -771,7 +841,7 @@ function App() {
                 Login
               </button>
             </p>
-                    </form>
+          </form>
         </main>
       )}
 
@@ -951,6 +1021,23 @@ function App() {
               go("material");
             }}
           >
+
+            <label>Interview Topic</label>
+<select
+  name="topic"
+  value={interview.topic}
+  onChange={updateInterview}
+>
+  <option value="Python">Python</option>
+  <option value="Java">Java</option>
+  <option value="JavaScript">JavaScript</option>
+  <option value="React">React</option>
+  <option value="SQL">SQL</option>
+  <option value="Data Structures">Data Structures</option>
+  <option value="Machine Learning">Machine Learning</option>
+  <option value="Web Development">Web Development</option>
+</select>
+
             <label>Company name (optional)</label>
             <input
               name="company"
@@ -1069,11 +1156,18 @@ function App() {
           )}
 
           <button
-            className="button-primary full"
-            onClick={startInterview}
-          >
-            Start Interview →
-          </button>
+  className="button-primary full"
+  onClick={startInterview}
+  disabled={apiLoading}
+>
+  {apiLoading ? "Generating Questions..." : "Start Interview →"}
+</button>
+
+{apiError && (
+  <p className="error-message">
+    {apiError}
+  </p>
+)}
 
           <button
             className="text-button"
@@ -1106,7 +1200,7 @@ function App() {
           </p>
 
           <section className="content-card question-card">
-            <h2>{questions[questionIndex]}</h2>
+            <h2>{questions[questionIndex]?.questionText}</h2>
             <label>Your answer</label>
 
             <textarea
@@ -1117,68 +1211,107 @@ function App() {
             />
 
             <button
-              className="button-primary full"
-              onClick={nextQuestion}
-            >
-              {questionIndex === questions.length - 1
-                ? "Submit Interview"
-                : "Next Question →"}
-            </button>
+  className="button-primary full"
+  onClick={nextQuestion}
+  disabled={apiLoading}
+>
+  {apiLoading
+    ? "Evaluating Answer..."
+    : questionIndex === questions.length - 1
+      ? "Submit Interview"
+      : "Next Question →"}
+</button>
+
+{apiError && (
+  <p className="error-message">
+    {apiError}
+  </p>
+)}
           </section>
         </main>
       )}
 
-      {/* RESULTS PAGE */}
-      {page === "results" && (
-        <main className="page-container narrow-page">
-          <span className="eyebrow">INTERVIEW COMPLETED</span>
-          <h1>Your Interview Results</h1>
 
-          <section className="content-card result-score">
-            <div className="score-circle">--</div>
-            <h2>Interview submitted!</h2>
-            <p>
-              Your answers are ready for evaluation by the backend.
-            </p>
-          </section>
+{/* RESULTS PAGE */}
+{page === "results" && (
+  <main className="page-container narrow-page">
+    <span className="eyebrow">INTERVIEW COMPLETED</span>
+    <h1>Your Interview Results</h1>
 
-          <section className="content-card">
-            <h3>Individual answers</h3>
+    <section className="content-card result-score">
+      <div className="score-circle">
+        {overallScore !== null ? `${overallScore}/10` : "--"}
+      </div>
+      <h2>Interview submitted!</h2>
+      <p>Your AI evaluation has been completed.</p>
+    </section>
 
-            {questions.map((q, i) => (
-              <div className="answer-result" key={q}>
-                <b>Q{i + 1}. {q}</b>
-                <p>{answers[i] || "No answer provided."}</p>
-                <small>
-                  AI feedback will appear after backend integration.
-                </small>
-              </div>
-            ))}
-          </section>
 
-          <section className="content-card">
-            <h3>Strengths and improvements</h3>
-            <p>
-              Strengths, weaknesses and improvement suggestions will be
-              generated after AI evaluation is connected.
-            </p>
-          </section>
+<section className="content-card">
+  <h3>Individual Answers</h3>
 
-          <button
-            className="button-primary"
-            onClick={() => go("dashboard")}
-          >
-            Back to Dashboard
-          </button>
+  {questions.map((q, i) => {
+    const evaluation = evaluationResults.find(
+      (item) => item.question?.questionId === q.questionId
+    );
 
-          <button
-            className="button-outline"
-            onClick={() => go("setup")}
-          >
-            Practice Again
-          </button>
-        </main>
-      )}
+    const evaluatedQuestion = evaluation?.question;
+
+    return (
+      <div className="answer-result" key={q.questionId || i}>
+        <b>
+          Q{i + 1}. {q.questionText}
+        </b>
+
+        <p>
+          {answers[i] || "No answer provided."}
+        </p>
+
+        <p>
+          <strong>
+            Score: {evaluatedQuestion?.score ?? "Not evaluated"}
+            {evaluatedQuestion?.score != null ? "/10" : ""}
+          </strong>
+        </p>
+
+        <small>
+          <strong>AI Feedback:</strong>
+        </small>
+
+        <p>
+          {evaluatedQuestion?.feedback ||
+            "Evaluation feedback is not available."}
+        </p>
+      </div>
+    );
+  })}
+</section>
+
+
+    <section className="content-card">
+      <h3>Strengths and Improvements</h3>
+      <p>
+        Review the individual AI feedback above to understand
+        your performance and areas for improvement.
+      </p>
+    </section>
+
+    <button
+      className="button-primary"
+      onClick={() => go("dashboard")}
+    >
+      Back to Dashboard
+    </button>
+
+    <button
+      className="button-outline"
+      onClick={() => go("setup")}
+    >
+      Practice Again
+    </button>
+  </main>
+)}
+
 
       {/* HISTORY PAGE */}
       {page === "history" && (
