@@ -23,3 +23,6 @@ Thumbs.db
 # AI service data
 ai-service/data/documents/
 ai-service/data/vector_store/
+
+# Python virtual environment
+venv313/

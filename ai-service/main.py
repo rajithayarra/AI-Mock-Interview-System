@@ -1,7 +1,11 @@
+
 from fastapi import FastAPI
+
 from app.routes.document_routes import router as document_router
 from app.routes.rag_routes import router as rag_router
 from app.routes.question_routes import router as question_router
+from app.routes.evaluation_routes import router as evaluation_router
+
 
 app = FastAPI(
     title="AI Mock Interview System",
@@ -25,10 +29,33 @@ def health_check():
     }
 
 
+# Document Upload API
 app.include_router(
     document_router,
     prefix="/documents",
     tags=["Documents"]
 )
-app.include_router(rag_router, prefix="/rag", tags=["RAG"])
-app.include_router(question_router, prefix="/questions", tags=["Questions"])
+
+
+# RAG Retrieval API
+app.include_router(
+    rag_router,
+    prefix="/rag",
+    tags=["RAG"]
+)
+
+
+# Interview Question Generation API
+app.include_router(
+    question_router,
+    prefix="/questions",
+    tags=["Questions"]
+)
+
+
+# AI Answer Evaluation API
+app.include_router(
+    evaluation_router,
+    prefix="/evaluation",
+    tags=["Answer Evaluation"]
+)
