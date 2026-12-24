@@ -6,15 +6,26 @@ const jwt = require("jsonwebtoken");
 // USER REGISTRATION
 const registerUser = async (req, res) => {
     try {
-        const { name, email, password } = req.body;
+        const {
+            name,
+            email,
+            password,
+            college,
+            experience,
+            education
+        } = req.body;
 
-        if (!name || !email || !password) {
+        if (!name || !email || !password || !college) {
             return res.status(400).json({
                 message: "Please provide all required fields"
             });
         }
 
-        const existingUser = await User.findOne({ email });
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const existingUser = await User.findOne({
+            email: normalizedEmail
+        });
 
         if (existingUser) {
             return res.status(400).json({
@@ -25,9 +36,12 @@ const registerUser = async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, 10);
 
         const user = await User.create({
-            name,
-            email,
-            password: hashedPassword
+            name: name.trim(),
+            email: normalizedEmail,
+            password: hashedPassword,
+            college: college.trim(),
+            experience: experience || "Fresher",
+            education: education || "Bachelor's Degree"
         });
 
         res.status(201).json({
@@ -36,6 +50,9 @@ const registerUser = async (req, res) => {
                 id: user._id,
                 name: user.name,
                 email: user.email,
+                college: user.college,
+                experience: user.experience,
+                education: user.education,
                 role: user.role
             }
         });
@@ -60,8 +77,11 @@ const loginUser = async (req, res) => {
             });
         }
 
-        // Find user by email
-        const user = await User.findOne({ email });
+        const normalizedEmail = email.trim().toLowerCase();
+
+        const user = await User.findOne({
+            email: normalizedEmail
+        });
 
         if (!user) {
             return res.status(401).json({
@@ -69,7 +89,6 @@ const loginUser = async (req, res) => {
             });
         }
 
-        // Compare passwords
         const isPasswordValid = await bcrypt.compare(
             password,
             user.password
@@ -81,7 +100,6 @@ const loginUser = async (req, res) => {
             });
         }
 
-        // Generate JWT token
         const token = jwt.sign(
             {
                 userId: user._id,
@@ -100,6 +118,9 @@ const loginUser = async (req, res) => {
                 id: user._id,
                 name: user.name,
                 email: user.email,
+                college: user.college || "",
+                experience: user.experience || "Fresher",
+                education: user.education || "Bachelor's Degree",
                 role: user.role
             }
         });

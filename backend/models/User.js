@@ -19,6 +19,21 @@ const userSchema = new mongoose.Schema(
             required: true
         },
 
+        college: {
+            type: String,
+            default: ""
+        },
+
+        experience: {
+            type: String,
+            default: "Fresher"
+        },
+
+        education: {
+            type: String,
+            default: "Bachelor's Degree"
+        },
+
         role: {
             type: String,
             default: "user"
