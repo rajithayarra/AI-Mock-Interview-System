@@ -1,16 +1,26 @@
 
 const mongoose = require("mongoose");
 const Interview = require("../models/Interview");
-const { generateQuestions } = require("../services/aiService");
+
+const {
+    generateQuestions,
+    evaluateAnswer
+} = require("../services/aiService");
+
 
 // START INTERVIEW AND GENERATE QUESTIONS
 const startInterview = async (req, res) => {
     try {
         const { topic, role, difficulty } = req.body;
 
-        if (!topic || !role) {
+        if (
+            typeof topic !== "string" ||
+            !topic.trim() ||
+            typeof role !== "string" ||
+            !role.trim()
+        ) {
             return res.status(400).json({
-                message: "Please provide topic and interview role"
+                message: "Please provide valid topic and interview role"
             });
         }
 
@@ -22,14 +32,12 @@ const startInterview = async (req, res) => {
             });
         }
 
-        // Call Python AI service
         const aiResponse = await generateQuestions(
-            topic,
-            role,
+            topic.trim(),
+            role.trim(),
             selectedDifficulty
         );
 
-        // Validate AI response
         if (
             !aiResponse ||
             !Array.isArray(aiResponse.questions) ||
@@ -40,31 +48,38 @@ const startInterview = async (req, res) => {
             });
         }
 
-        // Validate and prepare questions
-        const questions = aiResponse.questions.map(question => ({
-            questionId: question.questionId,
-            questionText: question.questionText
-        }));
-
-        const invalidQuestion = questions.some(
-            question =>
-                !question.questionId ||
-                typeof question.questionId !== "string" ||
-                !question.questionText ||
-                typeof question.questionText !== "string"
+        const invalidQuestion = aiResponse.questions.some(question =>
+            !question ||
+            typeof question.questionId !== "string" ||
+            !question.questionId.trim() ||
+            typeof question.questionText !== "string" ||
+            !question.questionText.trim()
         );
 
         if (invalidQuestion) {
             return res.status(502).json({
-                message: "AI service returned invalid question format"
+                message: "AI service returned invalid question data"
             });
         }
 
-        // Save interview in MongoDB
+        const questions = aiResponse.questions.map(question => ({
+            questionId: question.questionId.trim(),
+            questionText: question.questionText.trim()
+        }));
+
+        const questionIds = questions.map(q => q.questionId);
+        const uniqueQuestionIds = new Set(questionIds);
+
+        if (uniqueQuestionIds.size !== questionIds.length) {
+            return res.status(502).json({
+                message: "AI service returned duplicate question IDs"
+            });
+        }
+
         const interview = await Interview.create({
             userId: req.user.userId,
-            topic,
-            role,
+            topic: topic.trim(),
+            role: role.trim(),
             difficulty: selectedDifficulty,
             questions
         });
@@ -75,6 +90,7 @@ const startInterview = async (req, res) => {
             topic: interview.topic,
             role: interview.role,
             difficulty: interview.difficulty,
+            status: interview.status,
             questions: interview.questions
         });
 
@@ -154,22 +170,23 @@ const getInterviewHistory = async (req, res) => {
 };
 
 
-// SUBMIT INTERVIEW ANSWER
+// SUBMIT ANSWER AND EVALUATE USING GEMINI
 const submitAnswer = async (req, res) => {
     try {
         const { id } = req.params;
         const { questionId, answerText } = req.body;
 
+        // Validate interview ID
         if (!mongoose.isValidObjectId(id)) {
             return res.status(400).json({
                 message: "Invalid interview ID"
             });
         }
 
+        // Validate answer details
         if (
-            !questionId ||
             typeof questionId !== "string" ||
-            !answerText ||
+            !questionId.trim() ||
             typeof answerText !== "string" ||
             !answerText.trim()
         ) {
@@ -178,6 +195,7 @@ const submitAnswer = async (req, res) => {
             });
         }
 
+        // Find interview
         const interview = await Interview.findById(id);
 
         if (!interview) {
@@ -186,21 +204,23 @@ const submitAnswer = async (req, res) => {
             });
         }
 
+        // Check ownership
         if (interview.userId.toString() !== req.user.userId) {
             return res.status(403).json({
                 message: "You are not authorized to submit this answer"
             });
         }
 
+        // Check interview status
         if (interview.status === "Completed") {
             return res.status(400).json({
                 message: "This interview is already completed"
             });
         }
 
-        // Find question using AI-generated questionId
+        // Find question
         const question = interview.questions.find(
-            q => q.questionId === questionId
+            q => q.questionId === questionId.trim()
         );
 
         if (!question) {
@@ -209,31 +229,109 @@ const submitAnswer = async (req, res) => {
             });
         }
 
+        // Save candidate answer first
         question.answerText = answerText.trim();
+        question.feedback = "";
+        question.score = 0;
 
         await interview.save();
 
+        // Call Python AI service for evaluation
+        let evaluation;
+
+        try {
+            evaluation = await evaluateAnswer(
+                question.questionText,
+                question.answerText,
+                interview.topic,
+                interview.role,
+                interview.difficulty
+            );
+
+        } catch (error) {
+            console.error("Answer Evaluation Error:", error.message);
+
+            return res.status(502).json({
+                message: "Answer saved, but AI evaluation failed. Please retry.",
+                interviewId: interview._id,
+                questionId: question.questionId
+            });
+        }
+
+        // Validate evaluation response
+        if (
+            !evaluation ||
+            !Number.isInteger(evaluation.score) ||
+            evaluation.score < 0 ||
+            evaluation.score > 10 ||
+            typeof evaluation.feedback !== "string" ||
+            !evaluation.feedback.trim()
+        ) {
+            return res.status(502).json({
+                message: "AI service returned invalid evaluation data"
+            });
+        }
+
+        // Save evaluation result
+        question.score = evaluation.score;
+        question.feedback = evaluation.feedback.trim();
+
+        // Check whether all questions are evaluated
+        const allQuestionsEvaluated =
+            interview.questions.length > 0 &&
+            interview.questions.every(
+                q =>
+                    q.answerText &&
+                    q.answerText.trim().length > 0 &&
+                    q.feedback &&
+                    q.feedback.trim().length > 0
+            );
+
+        // Calculate overall score and complete interview
+        if (allQuestionsEvaluated) {
+            const totalScore = interview.questions.reduce(
+                (total, q) => total + q.score,
+                0
+            );
+
+            interview.overallScore = Number(
+                (totalScore / interview.questions.length).toFixed(2)
+            );
+
+            interview.status = "Completed";
+        }
+
+        // Save final changes
+        await interview.save();
+
         res.status(200).json({
-            message: "Answer submitted successfully",
+            message: "Answer submitted and evaluated successfully",
             interviewId: interview._id,
+            status: interview.status,
             question: {
                 questionId: question.questionId,
                 questionText: question.questionText,
-                answerText: question.answerText
-            }
+                answerText: question.answerText,
+                feedback: question.feedback,
+                score: question.score,
+                maxScore: 10
+            },
+            overallScore: interview.overallScore,
+            allQuestionsEvaluated
         });
 
     } catch (error) {
         console.error("Submit Answer Error:", error.message);
 
         res.status(500).json({
-            message: "Failed to submit answer",
+            message: "Failed to submit and evaluate answer",
             error: error.message
         });
     }
 };
 
 
+// EXPORT CONTROLLERS
 module.exports = {
     startInterview,
     getInterviewById,
