@@ -1,11 +1,19 @@
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 import { signInWithPopup, sendPasswordResetEmail, signOut } from "firebase/auth";
 
 import { auth, googleProvider } from "./firebase";
 
-import { registerUser, loginUser, startInterviewAPI, submitAnswerAPI, getInterviewHistoryAPI, getInterviewDetailsAPI } from "./api";
+import {
+  registerUser,
+  loginUser,
+  startInterviewAPI,
+  uploadInterviewMaterialAPI,
+  submitAnswerAPI,
+  getInterviewHistoryAPI,
+  getInterviewDetailsAPI
+} from "./api";
 import "./App.css";
 
 const initialUser = JSON.parse(
@@ -32,6 +40,84 @@ function App() {
 
   const [interviewHistory, setInterviewHistory] = useState([]);
 
+  const [historyLoading, setHistoryLoading] = useState(false);
+const [historyError, setHistoryError] = useState("");
+
+// CONTACT FORM
+const [contactForm, setContactForm] = useState({
+  name: "",
+  email: "",
+  subject: "",
+  message: "",
+});
+
+const [contactStatus, setContactStatus] = useState("");
+const [contactLoading, setContactLoading] = useState(false);
+
+const updateContactForm = (e) => {
+  setContactForm({
+    ...contactForm,
+    [e.target.name]: e.target.value,
+  });
+};
+
+const submitContactForm = (e) => {
+  e.preventDefault();
+
+  setContactLoading(true);
+  setContactStatus("");
+
+  // Demo submission only - no email is sent.
+  setContactStatus(
+    "success"
+  );
+
+  setContactForm({
+    name: "",
+    email: "",
+    subject: "",
+    message: "",
+  });
+
+  setContactLoading(false);
+};
+
+// DASHBOARD STATISTICS
+const completedInterviews = interviewHistory.filter(
+  (item) => item.status === "Completed"
+);
+
+const totalInterviewSessions = completedInterviews.length;
+
+const averageScore =
+  totalInterviewSessions > 0
+    ? (
+        completedInterviews.reduce(
+          (total, item) => total + (item.overallScore || 0),
+          0
+        ) / totalInterviewSessions
+      ).toFixed(1)
+    : "--";
+
+const totalQuestions = interviewHistory.reduce(
+  (total, item) => total + (item.questions?.length || 0),
+  0
+);
+
+const answeredQuestions = interviewHistory.reduce(
+  (total, item) =>
+    total +
+    (item.questions || []).filter(
+      (question) => question.answerText?.trim()
+    ).length,
+  0
+);
+
+const practiceProgress =
+  totalQuestions > 0
+    ? Math.round((answeredQuestions / totalQuestions) * 100)
+    : 0;
+
   // Google login protection
   const googleLoginRef = useRef(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -55,6 +141,34 @@ function App() {
     material: null,
   });
 
+  // FETCH INTERVIEW HISTORY FROM BACKEND
+useEffect(() => {
+  const fetchInterviewHistory = async () => {
+    if (!user || !["dashboard", "history"].includes(page)) {
+      return;
+    }
+
+    try {
+      setHistoryLoading(true);
+      setHistoryError("");
+
+      const response = await getInterviewHistoryAPI();
+
+      console.log("INTERVIEW HISTORY RESPONSE:", response);
+
+      setInterviewHistory(response.interviews || []);
+    } catch (error) {
+      console.error("History Fetch Error:", error);
+      setHistoryError(
+        error.message || "Failed to load interview history."
+      );
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  fetchInterviewHistory();
+}, [user, page]);
 
   const go = (nextPage) => {
     setPage(nextPage);
@@ -272,7 +386,8 @@ function App() {
     }
   };
 
-  const startInterview = async () => {
+  
+const startInterview = async () => {
   try {
     setApiLoading(true);
     setApiError("");
@@ -282,19 +397,39 @@ function App() {
     setEvaluationResults([]);
     setOverallScore(null);
 
+    let documentId = null;
+
+    // Upload selected study material
+    if (materialMode === "upload") {
+      if (!interview.material) {
+        setApiError("Please select a PDF or DOCX file first.");
+        return;
+      }
+
+      const uploadResponse = await uploadInterviewMaterialAPI(
+        interview.material
+      );
+
+      documentId = uploadResponse.documentId;
+
+      console.log("DOCUMENT UPLOAD RESPONSE:", uploadResponse);
+    }
+
+    // Generate interview questions
     const response = await startInterviewAPI({
       topic: interview.topic,
       role: interview.role,
       difficulty: interview.difficulty,
+      documentId: documentId
     });
 
     console.log("START INTERVIEW RESPONSE:", response);
 
     setActiveInterviewId(response.interviewId);
-
     setQuestions(response.questions);
 
     go("interview");
+
   } catch (error) {
     console.error("Start Interview Error:", error);
     setApiError(error.message || "Failed to start interview.");
@@ -302,6 +437,7 @@ function App() {
     setApiLoading(false);
   }
 };
+
 
   const saveAnswer = (value) => {
     const updated = [...answers];
@@ -360,7 +496,10 @@ function App() {
   // HEADER
   const Header = () => (
     <header className="main-header">
-      <button className="brand" onClick={() => go("home")}>
+      <button
+  className="brand"
+  onClick={() => go(user ? "dashboard" : "home")}
+>
         <span className="brand-icon">◉</span>
         <span>
           AI MOCK
@@ -369,10 +508,21 @@ function App() {
       </button>
 
       <nav className="main-nav">
-        <button onClick={() => go("home")}>Home</button>
-        <button onClick={() => go("home")}>About</button>
-        <button onClick={() => go("home")}>Contact</button>
-      </nav>
+  <button onClick={() => go(user ? "dashboard" : "home")}>
+    Home
+  </button>
+  <button onClick={() => go("about")}>
+    About
+  </button>
+  <button onClick={() => go("contact")}>
+    Contact
+  </button>
+  {user && (
+    <button onClick={() => go("history")}>
+      History
+    </button>
+  )}
+</nav>
 
       <div className="header-actions">
         {!user ? (
@@ -444,14 +594,24 @@ function App() {
         </div>
 
         <div>
-          <h4>ACCOUNT</h4>
-          <button onClick={() => go("login")}>Login</button>
-          <button onClick={() => go("signup")}>Sign Up</button>
-        </div>
+  <h4>ACCOUNT</h4>
+
+  {user ? (
+    <>
+      <button onClick={() => go("dashboard")}>Dashboard</button>
+      <button onClick={logout}>Sign Out</button>
+    </>
+  ) : (
+    <>
+      <button onClick={() => go("login")}>Login</button>
+      <button onClick={() => go("signup")}>Sign Up</button>
+    </>
+  )}
+</div>
 
         <div>
           <h4>SUPPORT</h4>
-          <a href="mailto:support@example.com">Contact Us</a>
+          <a href="mailto:231xa04e67@gmail.com">Contact Us</a>
           <a href="#help">Help Center</a>
         </div>
       </div>
@@ -506,20 +666,33 @@ function App() {
               </p>
 
               <div className="hero-buttons">
-                <button
-                  className="button-primary large"
-                  onClick={() => go("signup")}
-                >
-                  Sign Up
-                </button>
+  {!user && (
+    <>
+      <button
+        className="button-primary large"
+        onClick={() => go("signup")}
+      >
+        Sign Up
+      </button>
 
-                <button
-                  className="button-outline large"
-                  onClick={() => go("login")}
-                >
-                  Login
-                </button>
-              </div>
+      <button
+        className="button-outline large"
+        onClick={() => go("login")}
+      >
+        Login
+      </button>
+    </>
+  )}
+
+  {user && (
+    <button
+      className="button-primary large"
+      onClick={() => go("dashboard")}
+    >
+      Go to Dashboard
+    </button>
+  )}
+</div>
 
               <div className="hero-note">
                 Practice • Prepare • Perform • Succeed
@@ -636,7 +809,7 @@ function App() {
 
             <button
               className="button-white"
-              onClick={() => go("signup")}
+              onClick={() => go(user ? "dashboard" : "signup")}
             >
               Get Started →
             </button>
@@ -913,24 +1086,30 @@ function App() {
           <h2 className="section-heading">Your overview</h2>
 
           <div className="stats-grid">
-            <article className="stat-card">
-              <span>Interview sessions</span>
-              <strong>0</strong>
-              <small>Completed interviews</small>
-            </article>
+  <article className="stat-card">
+    <span>Interview sessions</span>
+    <strong>
+      {historyLoading ? "..." : totalInterviewSessions}
+    </strong>
+    <small>Completed interviews</small>
+  </article>
 
-            <article className="stat-card">
-              <span>Average score</span>
-              <strong>--</strong>
-              <small>After your first interview</small>
-            </article>
+  <article className="stat-card">
+    <span>Average score</span>
+    <strong>
+      {historyLoading ? "..." : `${averageScore}${averageScore !== "--" ? "/10" : ""}`}
+    </strong>
+    <small>Average AI evaluation score</small>
+  </article>
 
-            <article className="stat-card">
-              <span>Practice progress</span>
-              <strong>0%</strong>
-              <small>Your preparation journey</small>
-            </article>
-          </div>
+  <article className="stat-card">
+    <span>Practice progress</span>
+    <strong>
+      {historyLoading ? "..." : `${practiceProgress}%`}
+    </strong>
+    <small>Questions answered</small>
+  </article>
+</div>
 
           <div className="dashboard-columns">
             <section className="content-card">
@@ -947,17 +1126,56 @@ function App() {
             </section>
 
             <section className="content-card">
-              <h3>Previous interviews</h3>
-              <p>
-                Your completed interview sessions will appear here.
-              </p>
-              <button
-                className="button-outline"
-                onClick={() => go("history")}
-              >
-                View History
-              </button>
-            </section>
+  <h3>Recent interviews</h3>
+
+  {historyLoading ? (
+    <p>Loading your interviews...</p>
+  ) : historyError ? (
+    <p className="error-message">{historyError}</p>
+  ) : interviewHistory.length === 0 ? (
+    <p>No interviews found. Start your first interview!</p>
+  ) : (
+    <div className="recent-interviews-list">
+      {interviewHistory.slice(0, 3).map((item) => (
+        <div
+          className="answer-result"
+          key={item._id}
+        >
+          <b>{item.topic} - {item.role}</b>
+
+          <p>
+            Difficulty: {item.difficulty}
+          </p>
+
+          <p>
+            Status: {item.status}
+          </p>
+
+          <p>
+            Score: {
+              item.status === "Completed"
+                ? `${item.overallScore}/10`
+                : "Pending"
+            }
+          </p>
+
+          <small>
+            {item.createdAt
+              ? new Date(item.createdAt).toLocaleDateString()
+              : ""}
+          </small>
+        </div>
+      ))}
+    </div>
+  )}
+
+  <button
+    className="button-outline"
+    onClick={() => go("history")}
+  >
+    View All Interviews
+  </button>
+</section>
           </div>
 
           <section className="content-card profile-summary">
@@ -1075,7 +1293,7 @@ function App() {
             <label>Upload resume (optional)</label>
             <input
               type="file"
-              accept=".pdf,.doc,.docx"
+              accept=".pdf,.docx"
               onChange={(e) =>
                 setInterview({
                   ...interview,
@@ -1313,22 +1531,434 @@ function App() {
 )}
 
 
-      {/* HISTORY PAGE */}
-      {page === "history" && (
-        <main className="page-container narrow-page">
-          <h1>Previous Interviews</h1>
+      
+{/* HISTORY PAGE */}
+{page === "history" && (
+  <main className="page-container narrow-page">
+    <h1>Previous Interviews</h1>
+    <p>
+      Review your previous interview sessions and AI evaluation scores.
+    </p>
 
-          <section className="content-card">
-            <p>No completed interviews are saved yet.</p>
-            <button
-              className="button-primary"
-              onClick={() => go("setup")}
+    {historyLoading ? (
+      <section className="content-card">
+        <p>Loading interview history...</p>
+      </section>
+    ) : historyError ? (
+      <section className="content-card">
+        <p className="error-message">{historyError}</p>
+        <button
+          className="button-outline"
+          onClick={() => go("dashboard")}
+        >
+          Back to Dashboard
+        </button>
+      </section>
+    ) : interviewHistory.length === 0 ? (
+      <section className="content-card">
+        <p>No interviews found yet. Start your first interview!</p>
+        <button
+          className="button-primary"
+          onClick={() => go("setup")}
+        >
+          Start an Interview
+        </button>
+      </section>
+    ) : (
+      <section className="content-card">
+        <h3>All Interview Sessions</h3>
+
+        <div className="history-list">
+          {interviewHistory.map((item) => (
+            <article
+              className="answer-result"
+              key={item._id}
             >
-              Start an Interview
-            </button>
-          </section>
-        </main>
-      )}
+              <h3>{item.topic} - {item.role}</h3>
+
+              <p>
+                <strong>Difficulty:</strong> {item.difficulty}
+              </p>
+
+              <p>
+                <strong>Status:</strong> {item.status}
+              </p>
+
+              <p>
+                <strong>Score:</strong>{" "}
+                {item.status === "Completed"
+                  ? `${item.overallScore}/10`
+                  : "Not completed"}
+              </p>
+
+              <p>
+                <strong>Questions:</strong>{" "}
+                {item.questions?.length || 0}
+              </p>
+
+              <small>
+                {item.createdAt
+                  ? new Date(item.createdAt).toLocaleString()
+                  : ""}
+              </small>
+            </article>
+          ))}
+        </div>
+      </section>
+    )}
+
+    <button
+      className="button-outline"
+      onClick={() => go("dashboard")}
+    >
+      Back to Dashboard
+    </button>
+  </main>
+)}
+
+
+
+{/* ABOUT PAGE */}
+{page === "about" && (
+  <main className="about-page">
+    <section className="about-hero">
+      <div className="about-hero-content">
+        <span className="eyebrow">GET TO KNOW US</span>
+        <h1>
+          Empowering Your
+          <span> Interview Journey.</span>
+        </h1>
+        <p>
+          We help students and job seekers prepare smarter,
+          practice confidently and take meaningful steps
+          towards their dream careers.
+        </p>
+        <button
+          className="button-white"
+          onClick={() => go(user ? "dashboard" : "signup")}
+        >
+          Start Your Journey →
+        </button>
+      </div>
+
+      <div className="about-hero-art">
+        <div className="about-art-circle">AI</div>
+        <div className="about-art-card">
+          <span>✦</span>
+          Practice. Improve. Succeed.
+        </div>
+      </div>
+    </section>
+
+    <section className="about-intro">
+      <span className="eyebrow">WHO WE ARE</span>
+      <h2>
+        Preparation meets
+        <span> intelligence.</span>
+      </h2>
+      <p>
+        AI Mock Interview is an AI-powered interview practice
+        platform built to make interview preparation more
+        accessible, structured and effective.
+        Our platform generates interview questions and
+        evaluates your answers with scores and feedback,
+        helping you understand where you can improve.
+      </p>
+    </section>
+
+    <section className="about-mission-section">
+      <article className="about-info-card">
+        <div className="about-info-icon">🎯</div>
+        <h3>Our Mission</h3>
+        <p>
+          To make quality interview preparation accessible
+          to every student and job seeker through
+          intelligent technology and meaningful feedback.
+        </p>
+      </article>
+
+      <article className="about-info-card">
+        <div className="about-info-icon">🌟</div>
+        <h3>Our Vision</h3>
+        <p>
+          To help individuals become confident,
+          well-prepared professionals who are ready
+          to take on new career opportunities.
+        </p>
+      </article>
+    </section>
+
+    <section className="about-features">
+      <span className="eyebrow">WHAT WE OFFER</span>
+      <h2>
+        Everything you need to
+        <span> practice better.</span>
+      </h2>
+
+      <div className="about-feature-grid">
+        <article>
+          <span>🤖</span>
+          <h3>AI-Generated Questions</h3>
+          <p>
+            Practice with questions generated according
+            to your selected topic and job role.
+          </p>
+        </article>
+
+        <article>
+          <span>📊</span>
+          <h3>Smart Evaluation</h3>
+          <p>
+            Receive scores and AI-powered feedback
+            on your submitted answers.
+          </p>
+        </article>
+
+        <article>
+          <span>📈</span>
+          <h3>Track Your Progress</h3>
+          <p>
+            Review your previous sessions and
+            monitor your interview preparation.
+          </p>
+        </article>
+
+        <article>
+          <span>🎓</span>
+          <h3>Flexible Practice</h3>
+          <p>
+            Choose different topics, roles and
+            difficulty levels for your practice.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section className="about-process">
+      <span className="eyebrow">HOW IT WORKS</span>
+      <h2>Your preparation journey</h2>
+
+      <div className="about-process-grid">
+        <article>
+          <b>01</b>
+          <h3>Create Your Account</h3>
+          <p>Join the platform and set up your profile.</p>
+        </article>
+
+        <article>
+          <b>02</b>
+          <h3>Choose Your Preferences</h3>
+          <p>Select your topic, role and difficulty.</p>
+        </article>
+
+        <article>
+          <b>03</b>
+          <h3>Practice and Answer</h3>
+          <p>Answer AI-generated interview questions.</p>
+        </article>
+
+        <article>
+          <b>04</b>
+          <h3>Review Your Results</h3>
+          <p>Understand your scores and feedback.</p>
+        </article>
+      </div>
+    </section>
+
+    <section className="about-tech">
+      <span className="eyebrow">POWERED BY TECHNOLOGY</span>
+      <h2>Our Technology Stack</h2>
+      <p>
+        Built using modern web technologies and
+        AI-powered services.
+      </p>
+
+      <div className="tech-list">
+        {[
+          "React.js",
+          "Node.js",
+          "Express.js",
+          "Python",
+          "FastAPI",
+          "MongoDB",
+          "Gemini AI",
+          "RAG",
+        ].map((technology) => (
+          <span key={technology}>{technology}</span>
+        ))}
+      </div>
+    </section>
+
+    <section className="about-cta">
+      <h2>Your next opportunity starts with preparation.</h2>
+      <p>
+        Take the first step towards becoming interview-ready.
+      </p>
+      <button
+        className="button-white"
+        onClick={() => go(user ? "dashboard" : "signup")}
+      >
+        Get Started Today →
+      </button>
+    </section>
+  </main>
+)}
+
+
+{/* CONTACT PAGE */}
+{page === "contact" && (
+  <main className="contact-page">
+    <section className="contact-hero">
+      <span className="eyebrow">WE ARE HERE TO HELP</span>
+      <h1>
+        Let's Start a
+        <span> Conversation.</span>
+      </h1>
+      <p>
+        Have a question, suggestion or feedback?
+        We'd love to hear from you.
+      </p>
+    </section>
+
+    <section className="contact-layout">
+      <div className="contact-information">
+        <span className="eyebrow">CONTACT INFORMATION</span>
+        <h2>Get in touch with us.</h2>
+        <p>
+          Reach out to us for platform-related questions,
+          suggestions or general assistance.
+        </p>
+
+        <div className="contact-info-card">
+          <div className="contact-info-icon">✉</div>
+          <div>
+            <h3>Email Support</h3>
+            <a href="mailto:231xa04e67@gmail.com">
+              231xa04e67@gmail.com
+            </a>
+          </div>
+        </div>
+
+        <div className="contact-info-card">
+          <div className="contact-info-icon">💬</div>
+          <div>
+            <h3>Feedback</h3>
+            <p>
+              Share your ideas and suggestions
+              to help us improve.
+            </p>
+          </div>
+        </div>
+
+        <div className="contact-info-card">
+          <div className="contact-info-icon">🎯</div>
+          <div>
+            <h3>Our Purpose</h3>
+            <p>
+              Helping candidates prepare with
+              confidence for their careers.
+            </p>
+          </div>
+        </div>
+
+        <div className="contact-decoration">
+          AI MOCK INTERVIEW
+          <span>Your Interview Practice Partner.</span>
+        </div>
+      </div>
+
+      <div className="contact-form-card">
+        <span className="eyebrow">SEND US A MESSAGE</span>
+        <h2>We'd love to hear from you!</h2>
+        <p>
+          Fill in the details below.
+        </p>
+
+        <form onSubmit={submitContactForm}>
+          <div className="contact-form-row">
+            <div className="contact-field">
+              <label htmlFor="contact-name">Your Name *</label>
+              <input
+                id="contact-name"
+                name="name"
+                type="text"
+                placeholder="Enter your name"
+                value={contactForm.name}
+                onChange={updateContactForm}
+                maxLength={100}
+                required
+              />
+            </div>
+
+            <div className="contact-field">
+              <label htmlFor="contact-email">Email Address *</label>
+              <input
+                id="contact-email"
+                name="email"
+                type="email"
+                placeholder="Enter your email"
+                value={contactForm.email}
+                onChange={updateContactForm}
+                maxLength={254}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="contact-field">
+            <label htmlFor="contact-subject">Subject *</label>
+            <input
+              id="contact-subject"
+              name="subject"
+              type="text"
+              placeholder="What is this about?"
+              value={contactForm.subject}
+              onChange={updateContactForm}
+              maxLength={150}
+              required
+            />
+          </div>
+
+          <div className="contact-field">
+            <label htmlFor="contact-message">Your Message *</label>
+            <textarea
+              id="contact-message"
+              name="message"
+              rows={6}
+              placeholder="Write your message here..."
+              value={contactForm.message}
+              onChange={updateContactForm}
+              maxLength={5000}
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="button-primary contact-submit"
+            disabled={contactLoading}
+          >
+            {contactLoading ? "Submitting..." : "Submit Message →"}
+          </button>
+
+          {contactStatus === "success" && (
+            <p className="contact-success" role="status">
+              ✓ Thank you! Your demo submission was successful.
+              No email has been sent.
+            </p>
+          )}
+        </form>
+
+        <small className="contact-note">
+          This is currently a demo contact form.
+          Email delivery is not enabled yet.
+        </small>
+      </div>
+    </section>
+  </main>
+)}
+
+
 
       <Footer />
     </div>

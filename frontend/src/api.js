@@ -9,7 +9,7 @@ const handleResponse = async (response) => {
     const data = await response.json();
 
     if (!response.ok) {
-        throw new Error(data.message || "Something went wrong");
+        throw new Error(data.message || data.detail || "Something went wrong");
     }
 
     return data;
@@ -61,6 +61,31 @@ export const loginUser = async (credentials) => {
     return handleResponse(response);
 };
 
+// UPLOAD INTERVIEW MATERIAL
+export const uploadInterviewMaterialAPI = async (file) => {
+    const token = localStorage.getItem("authToken");
+
+    if (!token) {
+        throw new Error("Please login to continue.");
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch(
+        `${API_BASE_URL}/api/interviews/upload-material`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${token}`
+            },
+            body: formData
+        }
+    );
+
+    return handleResponse(response);
+};
+
 // START INTERVIEW - GENERATE AI QUESTIONS
 export const startInterviewAPI = async (interviewData) => {
     const response = await fetch(
@@ -71,7 +96,8 @@ export const startInterviewAPI = async (interviewData) => {
             body: JSON.stringify({
                 topic: interviewData.topic,
                 role: interviewData.role,
-                difficulty: interviewData.difficulty
+                difficulty: interviewData.difficulty,
+                documentId: interviewData.documentId || null
             })
         }
     );
