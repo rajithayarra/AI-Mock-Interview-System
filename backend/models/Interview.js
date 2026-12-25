@@ -14,6 +14,11 @@ const interviewSchema = new mongoose.Schema(
             required: true
         },
 
+uploadedDocumentId: {
+    type: String,
+    default: null
+},
+
         role: {
             type: String,
             required: true

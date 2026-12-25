@@ -1,17 +1,63 @@
 
 const mongoose = require("mongoose");
+const { randomUUID } = require("crypto");
 const Interview = require("../models/Interview");
 
 const {
     generateQuestions,
+    uploadDocument,
     evaluateAnswer
 } = require("../services/aiService");
+
+// UPLOAD INTERVIEW MATERIAL
+const uploadInterviewMaterial = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                message: "Please select a PDF or DOCX file."
+            });
+        }
+
+        const extension = require("path")
+            .extname(req.file.originalname)
+            .toLowerCase();
+
+        if (![".pdf", ".docx"].includes(extension)) {
+            return res.status(400).json({
+                message: "Only PDF and DOCX files are supported."
+            });
+        }
+
+        const documentId = randomUUID();
+
+        const result = await uploadDocument(
+            req.file,
+            req.user.userId,
+            documentId
+        );
+
+        res.status(200).json({
+            message: "Interview material uploaded successfully.",
+            documentId,
+            filename: result.filename,
+            totalChunks: result.total_chunks
+        });
+
+    } catch (error) {
+        console.error("Upload Material Error:", error.message);
+
+        res.status(502).json({
+            message: "Failed to process interview material.",
+            error: error.message
+        });
+    }
+};
 
 
 // START INTERVIEW AND GENERATE QUESTIONS
 const startInterview = async (req, res) => {
     try {
-        const { topic, role, difficulty } = req.body;
+        const { topic, role, difficulty, documentId } = req.body;
 
         if (
             typeof topic !== "string" ||
@@ -33,10 +79,12 @@ const startInterview = async (req, res) => {
         }
 
         const aiResponse = await generateQuestions(
-            topic.trim(),
-            role.trim(),
-            selectedDifficulty
-        );
+    topic.trim(),
+    role.trim(),
+    selectedDifficulty,
+    req.user.userId,
+    documentId || null
+);
 
         if (
             !aiResponse ||
@@ -79,6 +127,7 @@ const startInterview = async (req, res) => {
         const interview = await Interview.create({
             userId: req.user.userId,
             topic: topic.trim(),
+            uploadedDocumentId: documentId || null,
             role: role.trim(),
             difficulty: selectedDifficulty,
             questions
@@ -333,6 +382,7 @@ const submitAnswer = async (req, res) => {
 
 // EXPORT CONTROLLERS
 module.exports = {
+    uploadInterviewMaterial,
     startInterview,
     getInterviewById,
     getInterviewHistory,
